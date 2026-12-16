@@ -1,4 +1,4 @@
-# sql-agent-rl-loop
+# Training a SQL agent with reinforcement learning
 
 A minimal, dependency-light (just `numpy`) implementation of the full
 **rollout → score → assign credit → update** loop used to train tool-calling
@@ -43,43 +43,19 @@ converge to 100%.
 
 | File | Responsibility |
 |---|---|
-| `sql_agent_rl/toy_db.py` | The in-memory `orders` table and the six "tool" functions (three resolve a customer, three aggregate for a customer). Stands in for a real SQL database + query tools. |
-| `sql_agent_rl/environment.py` | `Task` definitions (question + which two tools are actually correct) and the two-hop action space. |
-| `sql_agent_rl/policy.py` | `SoftmaxPolicy` — a tiny linear-softmax policy standing in for an LLM's next-action distribution, with sampling and the REINFORCE score-function gradient. |
-| `sql_agent_rl/trajectory.py` | `rollout()` — runs one episode (pick a tool, observe, pick a second tool, observe, compare to gold) and packages it as a `Trajectory`. |
-| `sql_agent_rl/reward.py` | `outcome_reward` (final-answer-only) and `process_informed_reward` (+ bonus for a correct first hop). |
-| `sql_agent_rl/ruler.py` | `group_relative_scores()` — the RULER analogue: dedupe identical rollouts before "judging," then center/standardize scores across the group into a relative advantage. |
-| `sql_agent_rl/credit_assignment.py` | `assign_credit()` — turns one trajectory-level advantage into per-step advantages, under three strategies (`uniform`, `last_step_only`, `process_weighted`). |
-| `train.py` | Ties it together: for each task, roll out a group, score it with RULER, assign credit, accumulate a policy-gradient update — repeated for all three credit-assignment strategies so their end accuracy can be compared directly. |
+| [`sql_agent_rl/toy_db.py`](sql_agent_rl/toy_db.py) | The in-memory `orders` table and the six "tool" functions (three resolve a customer, three aggregate for a customer). Stands in for a real SQL database + query tools. |
+| [`sql_agent_rl/environment.py`](sql_agent_rl/environment.py) | `Task` definitions (question + which two tools are actually correct) and the two-hop action space. |
+| [`sql_agent_rl/policy.py`](sql_agent_rl/policy.py) | `SoftmaxPolicy` — a tiny linear-softmax policy standing in for an LLM's next-action distribution, with sampling and the REINFORCE score-function gradient. |
+| [`sql_agent_rl/trajectory.py`](sql_agent_rl/trajectory.py) | `rollout()` — runs one episode (pick a tool, observe, pick a second tool, observe, compare to gold) and packages it as a `Trajectory`. |
+| [`sql_agent_rl/reward.py`](sql_agent_rl/reward.py) | `outcome_reward` (final-answer-only) and `process_informed_reward` (+ bonus for a correct first hop). |
+| [`sql_agent_rl/ruler.py`](sql_agent_rl/ruler.py) | `group_relative_scores()` — the RULER analogue: dedupe identical rollouts before "judging," then center/standardize scores across the group into a relative advantage. |
+| [`sql_agent_rl/credit_assignment.py`](sql_agent_rl/credit_assignment.py) | `assign_credit()` — turns one trajectory-level advantage into per-step advantages, under three strategies (`uniform`, `last_step_only`, `process_weighted`). |
+| [`train.py`](train.py) | Ties it together: for each task, roll out a group, score it with RULER, assign credit, accumulate a policy-gradient update — repeated for all three credit-assignment strategies so their end accuracy can be compared directly. |
 | `tests/` | Correctness checks for the toy DB, RULER's dedup + centering behavior, and an end-to-end regression test that training actually beats a random baseline. |
 
 ## How the pieces fit together
 
-```mermaid
-flowchart TD
-    subgraph Episode["one rollout (sql_agent_rl/trajectory.py)"]
-        Q[Task / question] --> P1[policy_fh: pick first-hop tool]
-        P1 --> T1[toy_db: resolve a customer]
-        T1 --> P2[policy_sh: pick second-hop tool]
-        P2 --> T2[toy_db: aggregate for that customer]
-        T2 --> A[final answer]
-    end
-
-    A --> CMP{answer == gold?}
-    CMP --> TRAJ[Trajectory: actions + correctness]
-
-    TRAJ -->|K rollouts, same task| GROUP[group of trajectories]
-    GROUP --> RULER["ruler.group_relative_scores()\ndedup identical rollouts, then center/standardize"]
-    RULER --> ADV[per-trajectory relative advantage]
-
-    ADV --> CREDIT["credit_assignment.assign_credit()\nuniform / last_step_only / process_weighted"]
-    CREDIT --> G1[advantage for first-hop decision]
-    CREDIT --> G2[advantage for second-hop decision]
-
-    G1 --> UPDATE[policy.update: REINFORCE gradient step]
-    G2 --> UPDATE
-    UPDATE -->|repeat for N iterations| P1
-```
+![Training a SQL agent with reinforcement learning · Architecture and data flow](docs/architecture.svg)
 
 ## Run it
 
